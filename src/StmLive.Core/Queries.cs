@@ -171,7 +171,7 @@ public sealed class Queries(NpgsqlDataSource db)
         var perHour = await c.QueryAsync<HourCountDto>("""
             with h as (select generate_series(date_trunc('hour', now()) - interval '47 hours', date_trunc('hour', now()), interval '1 hour') as hour)
             select extract(epoch from h.hour)::bigint as Hour,
-              (select coalesce(max(entities), 0) from feed_polls p where p.feed = 'vehicles' and p.error is null and p.started_at >= h.hour and p.started_at < h.hour + interval '1 hour') as Vehicles,
+              (select coalesce(max(entities), 0)::bigint from feed_polls p where p.feed = 'vehicles' and p.error is null and p.started_at >= h.hour and p.started_at < h.hour + interval '1 hour') as Vehicles,
               (select count(*) from stop_delays d where d.scheduled_at >= h.hour and d.scheduled_at < h.hour + interval '1 hour') as Delays
             from h order by h.hour
             """);

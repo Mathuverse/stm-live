@@ -192,6 +192,10 @@ public sealed class MaintenanceTests(PostgisFixture fx)
         }
         (await m.AggregateAsync(old.AddHours(4))).ShouldBe(0); // already done
 
+        var health = await new StmLive.Core.Queries(db).DataHealthAsync(); // every column maps (regression: int vs long)
+        health.PerHour.Count.ShouldBe(48);
+        health.DelayRows.ShouldBe(4);
+
         var dropped = await m.ApplyRetentionAsync(old.AddDays(20), new RetentionOptions());
         dropped.ShouldContain("stop_delays_20260801");
         await using var c2 = db.CreateCommand("select count(*)::int from route_hourly");
