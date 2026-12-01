@@ -1,0 +1,18 @@
+# Local development: `docker compose up -d db`, then run the apps with `dotnet run`.
+# `docker compose --profile app up` runs the built images against this database.
+services:
+  db:
+    build: ./docker/postgis
+    image: stm-live/postgis:17
+    environment:
+      POSTGRES_DB: transit
+      POSTGRES_USER: transit
+      POSTGRES_PASSWORD: transit
+    ports: ["127.0.0.1:5433:5432"]
+    volumes: [db:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U transit -d transit"]
+      interval: 2s
+      retries: 30
+volumes:
+  db:

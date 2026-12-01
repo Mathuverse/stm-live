@@ -1,0 +1,13 @@
+bin/
+obj/
+.env
+*.user
+.vs/
+.idea/
+node_modules/
+web/dist/
+src/StmLive.Web/wwwroot/
+data/
+*.pmtiles
+TestResults/
+.DS_Store
