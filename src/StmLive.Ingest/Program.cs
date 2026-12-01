@@ -4,6 +4,7 @@ using StmLive.Core;
 using StmLive.Core.Db;
 using StmLive.Core.Hosting;
 using StmLive.Core.Gtfs;
+using StmLive.Core.Prediction;
 using StmLive.Core.Realtime;
 using StmLive.Ingest;
 
@@ -22,6 +23,7 @@ builder.Services.AddSingleton(sp => builder.Configuration.CreateDataSource("stm-
 builder.Services.AddSingleton<IngestState>();
 builder.Services.AddSingleton<RealtimeStore>();
 builder.Services.AddSingleton<Maintenance>();
+builder.Services.AddSingleton<ModelTrainer>();
 builder.Services.AddScoped<StaticLoader>();
 builder.Services.AddHttpClient("static", c =>
 {
@@ -43,6 +45,13 @@ builder.Services.AddHostedService<StaticRefreshService>();
 builder.Services.AddHostedService<MaintenanceService>();
 
 var app = builder.Build();
+if (args is ["train"])
+{
+    // Manual run: `dotnet StmLive.Ingest.dll train` (same job the worker runs nightly).
+    var result = await app.Services.GetRequiredService<ModelTrainer>().TrainAsync(DateTimeOffset.UtcNow);
+    Console.WriteLine(result.Summary);
+    return 0;
+}
 
 // 200 only when the worker is really doing its job: schema applied, schedule loaded, vehicles polled in the last 3 minutes.
 app.MapGet("/health", (IngestState s, IFeedSource src, TimeProvider clock) =>

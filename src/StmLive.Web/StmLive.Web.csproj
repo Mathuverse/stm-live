@@ -5,10 +5,6 @@
     <EnableMLUnsupportedPlatformTargetCheck>false</EnableMLUnsupportedPlatformTargetCheck>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Microsoft.ML" Version="6.0.0" />
-    <PackageReference Include="Microsoft.ML.FastTree" Version="6.0.0" />
-  </ItemGroup>
-  <ItemGroup>
     <ProjectReference Include="..\StmLive.Core\StmLive.Core.csproj" />
   </ItemGroup>
 </Project>

@@ -1,0 +1,28 @@
+{
+  "name": "stm-live-web",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "npm run copy-maplibre-worker && vite",
+    "build": "npm run copy-maplibre-worker && tsc -b && vite build",
+    "preview": "vite preview",
+    "copy-maplibre-worker": "node -e \"const fs=require('fs');fs.mkdirSync('public/maplibre',{recursive:true});for(const f of ['maplibre-gl-worker.mjs','maplibre-gl-shared.mjs'])fs.copyFileSync('node_modules/maplibre-gl/dist/'+f,'public/maplibre/'+f)\""
+  },
+  "dependencies": {
+    "@microsoft/signalr": "11.0.0",
+    "@protomaps/basemaps": "5.7.2",
+    "maplibre-gl": "6.20.0",
+    "pmtiles": "4.5.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/geojson": "7946.0.16",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.0",
+    "typescript": "7.0.2",
+    "vite": "8.4.0"
+  }
+}

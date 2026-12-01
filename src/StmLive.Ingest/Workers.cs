@@ -3,6 +3,7 @@ using Prometheus;
 using StmLive.Core;
 using StmLive.Core.Db;
 using StmLive.Core.Gtfs;
+using StmLive.Core.Prediction;
 using StmLive.Core.Realtime;
 
 namespace StmLive.Ingest;
@@ -188,9 +189,11 @@ public sealed class StaticRefreshService(IServiceProvider sp, StmOptions opt, In
     }
 }
 
-/// <summary>Every 10 minutes: partitions ahead, retention, hourly aggregates.</summary>
-public sealed class MaintenanceService(Maintenance maintenance, IngestState state, TimeProvider clock, ILogger<MaintenanceService> logger) : BackgroundService
+/// <summary>Every 10 minutes: partitions ahead, retention, hourly aggregates. Once a night (after 03:30 Montréal): model training.</summary>
+public sealed class MaintenanceService(Maintenance maintenance, ModelTrainer trainer, IngestState state, TimeProvider clock, ILogger<MaintenanceService> logger) : BackgroundService
 {
+    private DateOnly _trainedOn;
+
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
         while (!state.Migrated && !ct.IsCancellationRequested) await Task.Delay(500, ct);
@@ -203,6 +206,12 @@ public sealed class MaintenanceService(Maintenance maintenance, IngestState stat
                 await maintenance.EnsurePartitionsAsync(now, ct: ct);
                 await maintenance.ApplyRetentionAsync(now, new RetentionOptions(), ct);
                 await maintenance.AggregateAsync(now, ct);
+                var local = TimeZoneInfo.ConvertTime(now, GtfsTime.Montreal);
+                if (local.Hour == 3 && local.Minute >= 30 && _trainedOn != DateOnly.FromDateTime(local.DateTime))
+                {
+                    _trainedOn = DateOnly.FromDateTime(local.DateTime);
+                    await trainer.TrainAsync(now, ct); // skips itself until there are 14 days of history
+                }
             }
             catch (NpgsqlException e) { logger.LogError(e, "Maintenance failed"); }
         } while (await timer.WaitForNextTickAsync(ct));

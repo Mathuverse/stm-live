@@ -11,3 +11,4 @@ data/
 *.pmtiles
 TestResults/
 .DS_Store
+public/maplibre/
