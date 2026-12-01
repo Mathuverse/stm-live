@@ -7,7 +7,7 @@
 
 ## Decision
 - The **baseline** is the historical median for route × stop × hour × day type (weekday, Saturday, Sunday), with P10/P90 and the on-time share from the same bucket. With fewer than 10 arrivals at that stop it falls back to route-level history and says so.
-- Nightly, once 14 days exist, an ML.NET **FastTree** regressor trains on everything except the most recent week (features: route, day type, hour, stop sequence, route-hour median, stop baseline). Both are scored on the held-out week by mean absolute error and stored.
+- Nightly, once 14 days exist (stop arrivals are kept 15 days), an ML.NET **FastTree** regressor trains on everything except the most recent week (features: route, day type, hour, stop sequence, route-hour median, stop baseline). Both are scored on the held-out week by mean absolute error and stored.
 - The API uses the model only if its MAE is lower than the baseline's. The page shows both numbers either way.
 
 ## Consequences

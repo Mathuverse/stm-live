@@ -11,7 +11,7 @@ export interface StopHeat { stopId: string; name: string; lat: number; lon: numb
 export interface Evaluation { trainedAt: string | null; holdoutFrom: string | null; holdoutTo: string | null; trainRows: number | null; holdoutRows: number | null; maeModel: number | null; maeBaseline: number | null; beatsBaseline: boolean; dataDays: number; minDataDays: number; summary: string }
 export interface Prediction { method: string; expectedS: number | null; p10S: number | null; p90S: number | null; onTimeProbability: number | null; n: number; explanation: string; evaluation: Evaluation | null }
 export interface FeedHealth { feed: string; lastPollAgeS: number | null; lastSuccessAgeS: number | null; pollsLastHour: number; errorsLastHour: number; lastEntities: number | null }
-export interface DataHealth { feeds: FeedHealth[]; perHour: { hour: number; positions: number; delays: number }[]; gaps: { feed: string; from: number; to: number | null; reason: string | null }[]; firstDataAt: number | null; delayRows: number; scheduleVersion: string | null }
+export interface DataHealth { feeds: FeedHealth[]; perHour: { hour: number; vehicles: number; delays: number }[]; gaps: { feed: string; from: number; to: number | null; reason: string | null }[]; firstDataAt: number | null; delayRows: number; scheduleVersion: string | null }
 export interface AppConfig { tiles: "pmtiles" | "openfreemap"; attribution: string }
 
 export async function api<T>(path: string): Promise<T> {

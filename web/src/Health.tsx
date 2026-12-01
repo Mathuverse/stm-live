@@ -13,7 +13,7 @@ export default function Health() {
     const t = setInterval(load, 30_000);
     return () => clearInterval(t);
   }, []);
-  const max = Math.max(1, ...(h?.perHour.map((p) => p.positions) ?? [1]));
+  const max = Math.max(1, ...(h?.perHour.map((p) => p.vehicles) ?? [1]));
 
   return (
     <div className="page">
@@ -39,14 +39,14 @@ export default function Health() {
             <p className="note">Collecting since {h.firstDataAt ? when(h.firstDataAt) : "–"} · {h.delayRows.toLocaleString("en-CA")} stop arrivals recorded · schedule version {h.scheduleVersion ?? "none loaded"}</p>
           </section>
           <section className="card glass">
-            <h2 style={{ fontSize: 20 }}>Vehicle positions per hour (last 48 h)</h2>
-            <div className="bars" role="img" aria-label={`Positions per hour, peak ${max.toLocaleString("en-CA")}`}>
+            <h2 style={{ fontSize: 20 }}>Buses in the feed per hour (last 48 h)</h2>
+            <div className="bars" role="img" aria-label={`Buses in the feed per hour, peak ${max.toLocaleString("en-CA")}`}>
               {h.perHour.map((p) => (
-                <div key={p.hour} className={p.positions === 0 ? "zero" : ""} style={{ height: `${Math.max(1, (p.positions / max) * 100)}%` }}
-                  title={`${when(p.hour)}: ${p.positions.toLocaleString("en-CA")} positions, ${p.delays.toLocaleString("en-CA")} stop arrivals`} />
+                <div key={p.hour} className={p.vehicles === 0 ? "zero" : ""} style={{ height: `${Math.max(1, (p.vehicles / max) * 100)}%` }}
+                  title={`${when(p.hour)}: up to ${p.vehicles.toLocaleString("en-CA")} buses, ${p.delays.toLocaleString("en-CA")} stop arrivals recorded`} />
               ))}
             </div>
-            <p className="note">Red bars are hours with nothing recorded.</p>
+            <p className="note">Red bars are hours with no successful poll. Only the latest position of each bus is kept, not its history.</p>
           </section>
           <section className="card glass">
             <h2 style={{ fontSize: 20 }}>Outages</h2>

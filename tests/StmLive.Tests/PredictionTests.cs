@@ -18,7 +18,7 @@ public sealed class PredictionTests(PostgisFixture fx)
         for (var d = 0; d <= days; d += 3) await m.EnsurePartitionsAsync(Start.AddDays(d), daysAhead: 4);
         await using var conn = await db.OpenConnectionAsync();
         await using var w = await conn.BeginBinaryImportAsync(
-            "copy stop_delays (scheduled_at, trip_id, start_date, route_id, stop_id, stop_sequence, observed_at, delay_s) from stdin (format binary)");
+            "copy stop_delays (scheduled_at, trip_id, start_date, route_id, stop_id, stop_sequence, delay_s) from stdin (format binary)");
         var rnd = new Random(7);
         for (var d = 0; d < days; d++)
             for (var h = 0; h < 12; h++)
@@ -34,7 +34,6 @@ public sealed class PredictionTests(PostgisFixture fx)
                     await w.WriteAsync("R1", NpgsqlTypes.NpgsqlDbType.Text);
                     await w.WriteAsync(stop, NpgsqlTypes.NpgsqlDbType.Text);
                     await w.WriteAsync(k + 1, NpgsqlTypes.NpgsqlDbType.Integer);
-                    await w.WriteAsync(sched.AddSeconds(dl).UtcDateTime, NpgsqlTypes.NpgsqlDbType.TimestampTz);
                     await w.WriteAsync(dl, NpgsqlTypes.NpgsqlDbType.Integer);
                 }
         await w.CompleteAsync();

@@ -40,7 +40,7 @@ flowchart LR
 | `src/StmLive.Web` | Minimal API, SignalR hub, replay fallback, rate limiting, CSP/CORS limited to the portfolio |
 | `web/` | React + TypeScript + Vite, MapLibre GL 6 |
 
-Data kept: raw positions 7 days (daily partitions), observed stop arrivals 90 days (daily partitions), per-route hourly delay histograms forever.
+Data kept (lean storage, ~1.5 GB flat once full): only the latest position of each bus (no GPS history), observed stop arrivals for 15 days (daily partitions), per-route hourly delay histograms forever, and only the schedule periods still running.
 
 ## Run locally
 
@@ -68,7 +68,7 @@ All measured on 2026-11-30 (evening) on a MacBook with an Apple M4; the collecto
 | Feed sizes | vehicles ~33 KB, trip updates ~783 KB | average `bytes` in `feed_polls` |
 | Poll time (fetch + store) | vehicles 117 ms, trip updates 551 ms average | `duration_ms` in `feed_polls`, homelab |
 | Schedule loaded | 223,393 bus trips, 8,165,113 stop times | loader log, feed `20261029135439_26N` |
-| `transit` database size | 838 MB (mostly the schedule) | `pg_database_size` |
+| `transit` database size | 838 MB with every schedule period loaded; expired periods (2.66 M of 8.17 M stop times) are now skipped | `pg_database_size`, stop_times by service end date |
 | STM requests per day when running | 5,760 (limit 10,000) | 2 feeds × 2,880 polls |
 | Web cold start (asleep → `/health` 200) | 6.5 s | `time curl` through Traefik + Sablier |
 | Web memory after wake | 49 MB of 384 MB | `docker stats` |
@@ -98,6 +98,7 @@ Not done yet: Playwright end-to-end checks (planned: map shows buses from replay
 ## Known limitations
 
 - Collection is paused, so heatmaps, stop map and predictions are empty or say "not enough history".
+- Stop-level data covers only the last 15 days (to keep storage small); older periods exist only as route × hour histograms.
 - "Observed arrival" is the last prediction before a stop drops out of the trip update, not a GPS-detected arrival (ADR 0004).
 - Trip-update cancellations (about 100 trips a night) are skipped, not analysed.
 - Holidays use their weekday's day type; `calendar_dates` is loaded but not used for day types yet.

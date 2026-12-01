@@ -36,7 +36,10 @@ public sealed class RealtimeStore(NpgsqlDataSource db)
         await cmd.ExecuteNonQueryAsync(ct);
     }
 
-    /// <summary>Stores positions whose vehicle timestamp moved forward, refreshes the latest snapshot, notifies listeners.</summary>
+    /// <summary>
+    /// Refreshes the latest position of every bus whose vehicle timestamp moved forward and notifies listeners.
+    /// No raw history is kept (lean storage, migration 002). Returns the number of buses updated.
+    /// </summary>
     public async Task<int> WriteVehiclesAsync(long pollId, IReadOnlyList<VehicleRow> rows, CancellationToken ct = default)
     {
         await using var conn = await db.OpenConnectionAsync(ct);
@@ -72,10 +75,6 @@ public sealed class RealtimeStore(NpgsqlDataSource db)
               left join vehicle_latest l on l.vehicle_id = c.vehicle_id
               where l.vehicle_id is null or c.ts > l.ts
               order by c.vehicle_id, c.ts desc
-            ), ins as (
-              insert into vehicle_positions (ts, vehicle_id, trip_id, route_id, start_date, lat, lon, bearing, speed, stop_sequence, current_status, occupancy, poll_id)
-              select ts, vehicle_id, trip_id, route_id, start_date, lat, lon, bearing, speed, stop_sequence, current_status, occupancy, {pollId} from fresh
-              returning 1
             ), up as (
               insert into vehicle_latest (vehicle_id, ts, trip_id, route_id, start_date, lat, lon, bearing, speed, stop_sequence, current_status, occupancy, poll_id)
               select vehicle_id, ts, trip_id, route_id, start_date, lat, lon, bearing, speed, stop_sequence, current_status, occupancy, {pollId} from fresh
@@ -84,7 +83,7 @@ public sealed class RealtimeStore(NpgsqlDataSource db)
                 stop_sequence = excluded.stop_sequence, current_status = excluded.current_status, occupancy = excluded.occupancy, poll_id = excluded.poll_id
               returning 1
             )
-            select (select count(*) from ins)::int
+            select (select count(*) from up)::int
             """, conn, tx))
             inserted = (int)(await cmd.ExecuteScalarAsync(ct))!;
         await Exec(conn, tx, $"select pg_notify('positions', '{pollId}')", ct);
@@ -151,14 +150,13 @@ public sealed class RealtimeStore(NpgsqlDataSource db)
               join stop_times st on st.feed_id = f.feed_id and st.trip_id = d.trip_id and st.stop_sequence = d.stop_sequence
               left join trips t on t.feed_id = f.feed_id and t.trip_id = d.trip_id
             ), obs as (
-              select *, coalesce(predicted_at, scheduled_at + make_interval(secs => delay_s)) as observed_at from matched
+              select *, coalesce(extract(epoch from predicted_at - scheduled_at)::int, delay_s) as observed_delay from matched
             ), ins as (
-              insert into stop_delays (scheduled_at, trip_id, start_date, route_id, stop_id, stop_sequence, observed_at, delay_s)
-              select scheduled_at, trip_id, start_date, route, coalesce(stop_id, sched_stop_id), stop_sequence, observed_at,
-                     extract(epoch from observed_at - scheduled_at)::int
+              insert into stop_delays (scheduled_at, trip_id, start_date, route_id, stop_id, stop_sequence, delay_s)
+              select scheduled_at, trip_id, start_date, route, coalesce(stop_id, sched_stop_id), stop_sequence, observed_delay
               from obs
-              where route is not null
-                and abs(extract(epoch from observed_at - scheduled_at)) < 3 * 3600   -- a 3 h "delay" is a matching error, not a delay
+              where route is not null and observed_delay is not null
+                and abs(observed_delay) < 3 * 3600   -- a 3 h "delay" is a matching error, not a delay
               returning 1
             )
             select (select count(*) from ins)::int

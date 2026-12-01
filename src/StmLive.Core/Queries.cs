@@ -13,7 +13,7 @@ public sealed record TripDto(string TripId, string RouteId, string? Headsign, st
 public sealed record HeatCell(string Key, int Hour, long N, double? MedianS, double? P90S, double? OnTime);
 public sealed record StopHeatDto(string StopId, string Name, double Lat, double Lon, long N, double MedianS);
 public sealed record FeedHealthDto(string Feed, long? LastPollAgeS, long? LastSuccessAgeS, int PollsLastHour, int ErrorsLastHour, int? LastEntities);
-public sealed record HourCountDto(long Hour, long Positions, long Delays);
+public sealed record HourCountDto(long Hour, long Vehicles, long Delays);
 public sealed record GapDto(string Feed, long From, long? To, string? Reason);
 public sealed record DataHealthDto(IReadOnlyList<FeedHealthDto> Feeds, IReadOnlyList<HourCountDto> PerHour, IReadOnlyList<GapDto> Gaps,
     long? FirstDataAt, long DelayRows, string? ScheduleVersion);
@@ -171,7 +171,7 @@ public sealed class Queries(NpgsqlDataSource db)
         var perHour = await c.QueryAsync<HourCountDto>("""
             with h as (select generate_series(date_trunc('hour', now()) - interval '47 hours', date_trunc('hour', now()), interval '1 hour') as hour)
             select extract(epoch from h.hour)::bigint as Hour,
-              (select count(*) from vehicle_positions v where v.ts >= h.hour and v.ts < h.hour + interval '1 hour') as Positions,
+              (select coalesce(max(entities), 0) from feed_polls p where p.feed = 'vehicles' and p.error is null and p.started_at >= h.hour and p.started_at < h.hour + interval '1 hour') as Vehicles,
               (select count(*) from stop_delays d where d.scheduled_at >= h.hour and d.scheduled_at < h.hour + interval '1 hour') as Delays
             from h order by h.hour
             """);

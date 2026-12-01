@@ -109,6 +109,7 @@ internal static class Fixtures
     public static string Dir => Path.Combine(AppContext.BaseDirectory, "fixtures");
     public static string[] Replay(string feed) => Directory.GetFiles(Path.Combine(Dir, "replay"), $"*_{feed}.pb.gz").Order(StringComparer.Ordinal).ToArray();
     public static string GtfsZip => Path.Combine(Dir, "gtfs-trimmed.zip");
+    public static readonly DateOnly RecordedOn = new(2026, 11, 30);
 
     public static byte[] Bytes(string gz)
     {

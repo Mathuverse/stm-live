@@ -3,12 +3,13 @@ using Npgsql;
 
 namespace StmLive.Core.Db;
 
-public sealed record RetentionOptions(int PositionDays = 7, int DelayDays = 90, int PollDays = 90);
+/// <summary>Lean defaults: stop arrivals 15 days (the model needs 14), poll log 30 days. Hourly route histograms are kept forever.</summary>
+public sealed record RetentionOptions(int DelayDays = 15, int PollDays = 30);
 
 /// <summary>Daily partitions ahead of time, drops expired ones, and rolls stop delays up into hourly histograms.</summary>
 public sealed class Maintenance(NpgsqlDataSource db, ILogger<Maintenance> logger)
 {
-    public static readonly string[] PartitionedTables = ["vehicle_positions", "stop_delays"];
+    public static readonly string[] PartitionedTables = ["stop_delays"];
 
     /// <summary>Creates UTC-day partitions from yesterday to <paramref name="daysAhead"/> days ahead (idempotent).</summary>
     public async Task EnsurePartitionsAsync(DateTimeOffset now, int daysAhead = 3, CancellationToken ct = default)
@@ -25,8 +26,7 @@ public sealed class Maintenance(NpgsqlDataSource db, ILogger<Maintenance> logger
                     """;
                 await using var cmd = new NpgsqlCommand(sql, conn);
                 await cmd.ExecuteNonQueryAsync(ct);
-                var index = table == "vehicle_positions" ? $"create index if not exists {name}_veh on {name} (vehicle_id, ts)"
-                                                        : $"create index if not exists {name}_route on {name} (route_id, scheduled_at)";
+                var index = $"create index if not exists {name}_route on {name} (route_id, scheduled_at)";
                 await using var idx = new NpgsqlCommand(index, conn);
                 await idx.ExecuteNonQueryAsync(ct);
             }
@@ -37,7 +37,7 @@ public sealed class Maintenance(NpgsqlDataSource db, ILogger<Maintenance> logger
     {
         var dropped = new List<string>();
         await using var conn = await db.OpenConnectionAsync(ct);
-        foreach (var (table, days) in new[] { ("vehicle_positions", opt.PositionDays), ("stop_delays", opt.DelayDays) })
+        foreach (var (table, days) in new[] { ("stop_delays", opt.DelayDays) })
         {
             var cutoff = DateOnly.FromDateTime(now.UtcDateTime).AddDays(-days);
             var names = new List<string>();

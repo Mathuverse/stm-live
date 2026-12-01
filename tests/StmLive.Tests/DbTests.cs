@@ -99,7 +99,7 @@ public sealed class DelayMatchingTests(PostgisFixture fx)
     }
 
     private static async Task LoadAsync(NpgsqlDataSource db, string zip) =>
-        (await new StaticLoader(db, NullLogger<StaticLoader>.Instance).LoadAsync(zip, null, CancellationToken.None)).Loaded.ShouldBeTrue();
+        (await new StaticLoader(db, NullLogger<StaticLoader>.Instance).LoadAsync(zip, null, CancellationToken.None, Day)).Loaded.ShouldBeTrue();
 
     private static async Task<List<(int seq, int delay)>> Delays(NpgsqlDataSource db)
     {
@@ -118,10 +118,10 @@ public sealed class ReplayTests(PostgisFixture fx)
     public async Task Recorded_feed_produces_plausible_delays_and_deduplicates_positions()
     {
         await using var db = await fx.NewDatabaseAsync();
-        var load = await new StaticLoader(db, NullLogger<StaticLoader>.Instance).LoadAsync(Fixtures.GtfsZip, null, CancellationToken.None);
+        var load = await new StaticLoader(db, NullLogger<StaticLoader>.Instance).LoadAsync(Fixtures.GtfsZip, null, CancellationToken.None, Fixtures.RecordedOn);
         load.StopTimes.ShouldBeGreaterThan(1000);
         // Same file again: recognized by hash, nothing reloaded.
-        (await new StaticLoader(db, NullLogger<StaticLoader>.Instance).LoadAsync(Fixtures.GtfsZip, null, CancellationToken.None)).Loaded.ShouldBeFalse();
+        (await new StaticLoader(db, NullLogger<StaticLoader>.Instance).LoadAsync(Fixtures.GtfsZip, null, CancellationToken.None, Fixtures.RecordedOn)).Loaded.ShouldBeFalse();
 
         var maint = new Maintenance(db, NullLogger<Maintenance>.Instance);
         var store = new RealtimeStore(db);
@@ -145,7 +145,7 @@ public sealed class ReplayTests(PostgisFixture fx)
 
         await using var cmd = db.CreateCommand("""
             select count(*)::int, percentile_cont(0.5) within group (order by delay_s),
-                   count(*) filter (where observed_at > recorded_at + interval '1 hour')::int
+                   0
             from stop_delays
             """);
         await using var r = await cmd.ExecuteReaderAsync();
@@ -174,8 +174,8 @@ public sealed class MaintenanceTests(PostgisFixture fx)
         var old = new DateTimeOffset(2026, 8, 1, 12, 0, 0, TimeSpan.Zero);
         await m.EnsurePartitionsAsync(old);
         await using (var cmd = db.CreateCommand("""
-            insert into stop_delays (scheduled_at, trip_id, start_date, route_id, stop_id, stop_sequence, observed_at, delay_s)
-            select '2026-08-01 12:10+00'::timestamptz, 'T', '2026-08-01', 'R', 'S', g, '2026-08-01 12:10+00'::timestamptz + make_interval(secs => d), d
+            insert into stop_delays (scheduled_at, trip_id, start_date, route_id, stop_id, stop_sequence, delay_s)
+            select '2026-08-01 12:10+00'::timestamptz, 'T', '2026-08-01', 'R', 'S', g, d
             from (values (1, -400), (2, 0), (3, 30), (4, 2000)) v(g, d)
             """))
             await cmd.ExecuteNonQueryAsync();
@@ -192,9 +192,8 @@ public sealed class MaintenanceTests(PostgisFixture fx)
         }
         (await m.AggregateAsync(old.AddHours(4))).ShouldBe(0); // already done
 
-        var dropped = await m.ApplyRetentionAsync(old.AddDays(100), new RetentionOptions());
+        var dropped = await m.ApplyRetentionAsync(old.AddDays(20), new RetentionOptions());
         dropped.ShouldContain("stop_delays_20260801");
-        dropped.ShouldContain("vehicle_positions_20260801");
         await using var c2 = db.CreateCommand("select count(*)::int from route_hourly");
         ((int)(await c2.ExecuteScalarAsync())!).ShouldBe(1); // aggregates are kept forever
     }
@@ -217,7 +216,7 @@ internal static class SyntheticGtfs
         Add("trips.txt", "route_id,service_id,trip_id,shape_id\n999,WK,T1,SH\n");
         Add("stop_times.txt", "trip_id,arrival_time,departure_time,stop_id,stop_sequence\nT1,08:00:00,08:00:00,S1,1\nT1,08:05:00,08:05:00,S2,2\nT1,08:10:00,08:10:00,S3,3\n");
         Add("shapes.txt", "shape_id,shape_pt_lat,shape_pt_lon,shape_pt_sequence\nSH,45.5,-73.6,1\nSH,45.52,-73.6,2\n");
-        Add("calendar.txt", "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\nWK,1,1,1,1,1,0,0,20261101,20261231\n");
+        Add("calendar.txt", "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\nWK,1,1,1,1,1,0,0,20261101,20991231\n");
         return path;
     }
 }

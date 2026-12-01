@@ -89,7 +89,7 @@ public sealed class PollerService(IFeedSource source, RealtimeStore store, StmOp
                     var pollId = await store.LogPollAsync(feed, started, header, fetch.Status, entities, body.Length,
                         (int)(clock.GetUtcNow() - started).TotalMilliseconds, null, ct);
                     var n = await store.WriteVehiclesAsync(pollId, parsed.Rows, ct);
-                    IngestMetrics.Rows.WithLabels("vehicle_positions").Inc(n);
+                    IngestMetrics.Rows.WithLabels("vehicle_latest").Inc(n);
                     state.LastVehicles = now;
                 }
                 else

@@ -17,8 +17,11 @@ public sealed class StaticLoader(NpgsqlDataSource db, ILogger<StaticLoader> logg
 {
     public const int BusRouteType = 3;
 
-    public async Task<StaticLoadResult> LoadAsync(string zipPath, string? lastModified, CancellationToken ct)
+    /// <param name="serviceFrom">Trips whose service has ended before this date are skipped (default: yesterday, Montréal).
+    /// STM zips carry past schedule periods; skipping them saves about a third of stop_times.</param>
+    public async Task<StaticLoadResult> LoadAsync(string zipPath, string? lastModified, CancellationToken ct, DateOnly? serviceFrom = null)
     {
+        var from = serviceFrom ?? GtfsTime.LocalDate(DateTimeOffset.UtcNow).AddDays(-1);
         var sha = await Sha256Async(zipPath, ct);
         await using (var check = db.CreateCommand("select feed_id from gtfs_feeds where sha256 = @s and active"))
         {
@@ -65,10 +68,13 @@ public sealed class StaticLoader(NpgsqlDataSource db, ILogger<StaticLoader> logg
 
         var busRoutes = await LoadRoutesAsync(conn, feedId, Open("routes.txt"), ct);
         await LoadStopsAsync(conn, feedId, Open("stops.txt"), ct);
-        var busTrips = await LoadTripsAsync(conn, feedId, Open("trips.txt"), busRoutes, ct);
+        var calendarEnds = await LoadCalendarAsync(conn, feedId, zip.GetEntry("calendar.txt") is null ? null : Open("calendar.txt"), ct);
+        var addedDates = await LoadCalendarDatesAsync(conn, feedId, zip.GetEntry("calendar_dates.txt") is null ? null : Open("calendar_dates.txt"), from, ct);
+        bool Running(string service) => calendarEnds is null
+            || calendarEnds.TryGetValue(service, out var end) && end >= from
+            || addedDates.Contains(service);
+        var busTrips = await LoadTripsAsync(conn, feedId, Open("trips.txt"), busRoutes, Running, ct);
         await LoadShapesAsync(conn, feedId, Open("shapes.txt"), ct);
-        await LoadCalendarAsync(conn, feedId, zip.GetEntry("calendar.txt") is null ? null : Open("calendar.txt"), ct);
-        await LoadCalendarDatesAsync(conn, feedId, zip.GetEntry("calendar_dates.txt") is null ? null : Open("calendar_dates.txt"), ct);
         var stopTimes = await LoadStopTimesAsync(conn, feedId, Open("stop_times.txt"), busTrips, ct);
 
         await using (var tx = await conn.BeginTransactionAsync(ct))
@@ -136,7 +142,7 @@ public sealed class StaticLoader(NpgsqlDataSource db, ILogger<StaticLoader> logg
             """, ct);
     }
 
-    private static async Task<HashSet<string>> LoadTripsAsync(NpgsqlConnection conn, int feedId, Stream s, HashSet<string> busRoutes, CancellationToken ct)
+    private static async Task<HashSet<string>> LoadTripsAsync(NpgsqlConnection conn, int feedId, Stream s, HashSet<string> busRoutes, Func<string, bool> running, CancellationToken ct)
     {
         var trips = new HashSet<string>(StringComparer.Ordinal);
         using var csv = new CsvReader(s);
@@ -145,7 +151,7 @@ public sealed class StaticLoader(NpgsqlDataSource db, ILogger<StaticLoader> logg
         await using var w = await conn.BeginBinaryImportAsync("copy trips (feed_id, trip_id, route_id, service_id, headsign, direction_id, shape_id) from stdin (format binary)", ct);
         while (csv.Read())
         {
-            if (!busRoutes.Contains(csv[route])) continue;
+            if (!busRoutes.Contains(csv[route]) || !running(csv[service])) continue;
             trips.Add(csv[trip]);
             await w.StartRowAsync(ct);
             await w.WriteAsync(feedId, NpgsqlDbType.Integer, ct);
@@ -185,9 +191,11 @@ public sealed class StaticLoader(NpgsqlDataSource db, ILogger<StaticLoader> logg
             """, ct);
     }
 
-    private static async Task LoadCalendarAsync(NpgsqlConnection conn, int feedId, Stream? s, CancellationToken ct)
+    /// <summary>Returns each service's end date, or null when the feed has no calendar.txt.</summary>
+    private static async Task<Dictionary<string, DateOnly>?> LoadCalendarAsync(NpgsqlConnection conn, int feedId, Stream? s, CancellationToken ct)
     {
-        if (s is null) return;
+        if (s is null) return null;
+        var ends = new Dictionary<string, DateOnly>(StringComparer.Ordinal);
         using var csv = new CsvReader(s);
         string[] days = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
         var dayCols = days.Select(csv.Column).ToArray();
@@ -202,14 +210,19 @@ public sealed class StaticLoader(NpgsqlDataSource db, ILogger<StaticLoader> logg
             await w.WriteAsync(csv[id], NpgsqlDbType.Text, ct);
             await w.WriteAsync(mask, NpgsqlDbType.Smallint, ct);
             await w.WriteAsync(GtfsTime.ParseDate(csv[start]), NpgsqlDbType.Date, ct);
-            await w.WriteAsync(GtfsTime.ParseDate(csv[end]), NpgsqlDbType.Date, ct);
+            var endDate = GtfsTime.ParseDate(csv[end]);
+            ends[csv[id]] = endDate;
+            await w.WriteAsync(endDate, NpgsqlDbType.Date, ct);
         }
         await w.CompleteAsync(ct);
+        return ends;
     }
 
-    private static async Task LoadCalendarDatesAsync(NpgsqlConnection conn, int feedId, Stream? s, CancellationToken ct)
+    /// <summary>Returns services that have an added service date (exception_type 1) on or after <paramref name="from"/>.</summary>
+    private static async Task<HashSet<string>> LoadCalendarDatesAsync(NpgsqlConnection conn, int feedId, Stream? s, DateOnly from, CancellationToken ct)
     {
-        if (s is null) return;
+        var added = new HashSet<string>(StringComparer.Ordinal);
+        if (s is null) return added;
         using var csv = new CsvReader(s);
         int id = csv.Column("service_id"), date = csv.Column("date"), type = csv.Column("exception_type");
         await using var w = await conn.BeginBinaryImportAsync("copy calendar_dates (feed_id, service_id, date, exception_type) from stdin (format binary)", ct);
@@ -218,10 +231,14 @@ public sealed class StaticLoader(NpgsqlDataSource db, ILogger<StaticLoader> logg
             await w.StartRowAsync(ct);
             await w.WriteAsync(feedId, NpgsqlDbType.Integer, ct);
             await w.WriteAsync(csv[id], NpgsqlDbType.Text, ct);
-            await w.WriteAsync(GtfsTime.ParseDate(csv[date]), NpgsqlDbType.Date, ct);
-            await w.WriteAsync(short.Parse(csv[type]), NpgsqlDbType.Smallint, ct);
+            var d = GtfsTime.ParseDate(csv[date]);
+            var t = short.Parse(csv[type]);
+            if (t == 1 && d >= from) added.Add(csv[id]);
+            await w.WriteAsync(d, NpgsqlDbType.Date, ct);
+            await w.WriteAsync(t, NpgsqlDbType.Smallint, ct);
         }
         await w.CompleteAsync(ct);
+        return added;
     }
 
     private async Task<long> LoadStopTimesAsync(NpgsqlConnection conn, int feedId, Stream s, HashSet<string> busTrips, CancellationToken ct)
