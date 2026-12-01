@@ -8,6 +8,7 @@ using StmLive.Core.Realtime;
 using StmLive.Ingest;
 
 if (args is ["inspect", var file]) return Inspect.Run(file);
+if (args is ["fixture-trips", var dir]) return FixtureTrips.Run(dir);
 if (args is ["healthcheck", ..]) return await Healthcheck.RunAsync(args.Length > 1 ? args[1] : "http://127.0.0.1:8081/health");
 
 var builder = WebApplication.CreateBuilder(args);

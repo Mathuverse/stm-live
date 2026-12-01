@@ -16,8 +16,8 @@ public sealed class RealtimeStore(NpgsqlDataSource db)
             values (@f, @s, @h, @st, @e, @b, @d, @err) returning poll_id
             """);
         cmd.Parameters.AddWithValue("f", feed);
-        cmd.Parameters.AddWithValue("s", startedAt);
-        cmd.Parameters.Add(new NpgsqlParameter("h", NpgsqlDbType.TimestampTz) { Value = (object?)headerTs ?? DBNull.Value });
+        cmd.Parameters.AddWithValue("s", startedAt.ToUniversalTime());
+        cmd.Parameters.Add(new NpgsqlParameter("h", NpgsqlDbType.TimestampTz) { Value = (object?)headerTs?.ToUniversalTime() ?? DBNull.Value });
         cmd.Parameters.Add(new NpgsqlParameter("st", NpgsqlDbType.Integer) { Value = (object?)status ?? DBNull.Value });
         cmd.Parameters.Add(new NpgsqlParameter("e", NpgsqlDbType.Integer) { Value = (object?)entities ?? DBNull.Value });
         cmd.Parameters.Add(new NpgsqlParameter("b", NpgsqlDbType.Integer) { Value = (object?)bytes ?? DBNull.Value });
@@ -26,18 +26,18 @@ public sealed class RealtimeStore(NpgsqlDataSource db)
         return (long)(await cmd.ExecuteScalarAsync(ct))!;
     }
 
-    public async Task LogGapAsync(string feed, DateTimeOffset from, DateTimeOffset to, string reason, CancellationToken ct)
+    public async Task LogGapAsync(string feed, DateTimeOffset from, DateTimeOffset to, string reason, CancellationToken ct = default)
     {
         await using var cmd = db.CreateCommand("insert into feed_gaps (feed, started_at, ended_at, reason) values (@f, @s, @e, @r)");
         cmd.Parameters.AddWithValue("f", feed);
-        cmd.Parameters.AddWithValue("s", from);
-        cmd.Parameters.AddWithValue("e", to);
+        cmd.Parameters.AddWithValue("s", from.ToUniversalTime());
+        cmd.Parameters.AddWithValue("e", to.ToUniversalTime());
         cmd.Parameters.AddWithValue("r", reason);
         await cmd.ExecuteNonQueryAsync(ct);
     }
 
     /// <summary>Stores positions whose vehicle timestamp moved forward, refreshes the latest snapshot, notifies listeners.</summary>
-    public async Task<int> WriteVehiclesAsync(long pollId, IReadOnlyList<VehicleRow> rows, CancellationToken ct)
+    public async Task<int> WriteVehiclesAsync(long pollId, IReadOnlyList<VehicleRow> rows, CancellationToken ct = default)
     {
         await using var conn = await db.OpenConnectionAsync(ct);
         await using var tx = await conn.BeginTransactionAsync(ct);
@@ -50,7 +50,7 @@ public sealed class RealtimeStore(NpgsqlDataSource db)
             foreach (var r in rows)
             {
                 await w.StartRowAsync(ct);
-                await w.WriteAsync(r.Ts, NpgsqlDbType.TimestampTz, ct);
+                await w.WriteAsync(r.Ts.ToUniversalTime(), NpgsqlDbType.TimestampTz, ct);
                 await w.WriteAsync(r.VehicleId, NpgsqlDbType.Text, ct);
                 await Nullable(w, r.TripId, NpgsqlDbType.Text, ct);
                 await Nullable(w, r.RouteId, NpgsqlDbType.Text, ct);
@@ -97,8 +97,9 @@ public sealed class RealtimeStore(NpgsqlDataSource db)
     /// A stop counts as passed when it drops out of its trip's update while later stops remain, or
     /// when the whole trip has been missing for over 2 minutes and the last prediction is not in the future.
     /// </summary>
-    public async Task<TripUpdateResult> WriteTripUpdatesAsync(IReadOnlyList<StopPredictionRow> rows, DateTimeOffset now, CancellationToken ct)
+    public async Task<TripUpdateResult> WriteTripUpdatesAsync(IReadOnlyList<StopPredictionRow> rows, DateTimeOffset now, CancellationToken ct = default)
     {
+        now = now.ToUniversalTime();
         await using var conn = await db.OpenConnectionAsync(ct);
         await using var tx = await conn.BeginTransactionAsync(ct);
         await Exec(conn, tx, """
@@ -202,7 +203,9 @@ public sealed class RealtimeStore(NpgsqlDataSource db)
 
     private static async Task Nullable<T>(NpgsqlBinaryImporter w, T? v, NpgsqlDbType type, CancellationToken ct) where T : struct
     {
-        if (v is null) await w.WriteNullAsync(ct); else await w.WriteAsync(v.Value, type, ct);
+        if (v is null) await w.WriteNullAsync(ct);
+        else if (v.Value is DateTimeOffset dto) await w.WriteAsync(dto.ToUniversalTime(), type, ct); // Npgsql accepts UTC offsets only
+        else await w.WriteAsync(v.Value, type, ct);
     }
 
     private static async Task Nullable(NpgsqlBinaryImporter w, string? v, NpgsqlDbType type, CancellationToken ct)

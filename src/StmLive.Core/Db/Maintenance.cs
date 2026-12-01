@@ -62,7 +62,7 @@ public sealed class Maintenance(NpgsqlDataSource db, ILogger<Maintenance> logger
         }
         await using (var cmd = new NpgsqlCommand("delete from feed_polls where started_at < @c", conn))
         {
-            cmd.Parameters.AddWithValue("c", now.AddDays(-opt.PollDays));
+            cmd.Parameters.AddWithValue("c", now.AddDays(-opt.PollDays).ToUniversalTime());
             await cmd.ExecuteNonQueryAsync(ct);
         }
         if (dropped.Count > 0) logger.LogInformation("Retention dropped {Partitions}", string.Join(", ", dropped));
